@@ -137,7 +137,10 @@ def stage0(current: dict, baseline: dict | None) -> bool:
     print(f"  {lines[-1] if lines else proc.stderr.strip()[-200:]}")
     if baseline:
         changed = changed_categories(current, baseline["fingerprint"])
-        print(f"  ベースラインから変わったもの: {'、'.join(changed) if changed else 'なし'}")
+        if changed:
+            print(f"  ベースラインから変わったもの: {'、'.join(changed)}（答えが変わりうるので、段階1で測る必要があります）")
+        else:
+            print("  ベースラインから変わったもの: なし（答えを決めるものは同じです。CI なら段階1を省けます）")
     else:
         print("  ベースライン（data/eval/lec08_baseline.json）はまだありません")
     if proc.returncode != 0:
@@ -147,9 +150,14 @@ def stage0(current: dict, baseline: dict | None) -> bool:
 
 
 # ---------------------------------------------------------------- 段階1
-def check_answer(answer: str, called: list[str], search_errors: list[str], expect_lecture: int) -> dict:
-    """ルールで判定する。どれも LLM を呼ばずに決まる。"""
+def check_answer(answer: str, called: list[str], search_errors: list[str], expect_lecture: int,
+                 retrieved: set[tuple[int, int]]) -> dict:
+    """ルールで判定する。どれも LLM を呼ばずに決まる。
+
+    retrieved は、検索で取得したページの (回, ページ) の集まり。例: {(2, 51), (2, 52)}
+    """
     cited = {int(n) for n in CITATION.findall(answer)}
+    # TODO(第8回 宿題・実装): 回答に書いたページが retrieved に含まれるかを確かめるルールを足そう
     return {
         "citation": bool(cited),
         "searched": "search_materials" in called,
@@ -167,16 +175,18 @@ def run_case(agent, case: dict, model) -> dict:
     parts = [p for m in result.all_messages() for p in m.parts]
     called = [p.tool_name for p in parts if isinstance(p, ToolCallPart)]
     search_errors = []
+    retrieved = set()  # 検索で取得したページの (回, ページ)
     for p in parts:
         if isinstance(p, ToolReturnPart) and p.tool_name == "search_materials":
             try:
-                error = json.loads(p.content).get("error")
-            except (TypeError, ValueError, AttributeError):
-                error = None
-            if error:
-                search_errors.append(error)
+                payload = json.loads(p.content)
+            except (TypeError, ValueError):
+                payload = {}
+            if payload.get("error"):
+                search_errors.append(payload["error"])
+            retrieved |= {(hit["lecture"], hit["page"]) for hit in payload.get("results", [])}
     answer = str(result.output)
-    checks = check_answer(answer, called, search_errors, case["expect_lecture"])
+    checks = check_answer(answer, called, search_errors, case["expect_lecture"], retrieved)
     usage = result.usage
     return {
         "id": case["id"],
@@ -185,6 +195,7 @@ def run_case(agent, case: dict, model) -> dict:
         "checks": checks,
         "passed": all(checks.values()),
         "search_errors": search_errors,
+        "retrieved": sorted(retrieved),
         "searches": called.count("search_materials"),
         "requests": usage.requests,
         "input_tokens": usage.input_tokens,
@@ -351,6 +362,8 @@ def main(argv: list[str] | None = None) -> int:
             mlflow.set_tags({"gate": "pass" if passed else "fail", "stopped_at": "stage1"})
             mlflow.flush_trace_async_logging()
             print(f"[run] MLflow に記録しました（experiment: {EXPERIMENT} ／ run: {name}）")
+            print("  画面で見るには、別のターミナルで次を実行します:")
+            print("  uv run --with mlflow==3.18.0 mlflow server --backend-store-uri sqlite:///.cache/mlflow/mlflow.db --port 5000")
 
         if args.save_baseline:
             BASELINE.write_text(json.dumps({

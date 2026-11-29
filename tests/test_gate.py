@@ -27,11 +27,12 @@ def fake_model(answer: str) -> FunctionModel:
 
 
 def test_citation_rule():
-    assert gate.check_answer("元の重みは固定します（第2回・PDF p.52）", ["search_materials"], [], 2)["citation"]
-    assert gate.check_answer("第2回 PDF p.51, p.52 を参照", ["search_materials"], [], 2)["expected_lecture"]
-    checks = gate.check_answer("元の重みは固定します。", ["search_materials"], [], 2)
+    searched, pages = ["search_materials"], {(2, 52)}
+    assert gate.check_answer("元の重みは固定します（第2回・PDF p.52）", searched, [], 2, pages)["citation"]
+    assert gate.check_answer("第2回 PDF p.51, p.52 を参照", searched, [], 2, pages)["expected_lecture"]
+    checks = gate.check_answer("元の重みは固定します。", searched, [], 2, pages)
     assert not checks["citation"] and not checks["expected_lecture"]
-    assert not gate.check_answer("（第3回・PDF p.12）", ["search_materials"], [], 2)["expected_lecture"]
+    assert not gate.check_answer("（第3回・PDF p.12）", searched, [], 2, pages)["expected_lecture"]
 
 
 def test_case_passes_with_citation(monkeypatch):
@@ -39,6 +40,7 @@ def test_case_passes_with_citation(monkeypatch):
     r = gate.run_case(agent_module.agent, CASE, fake_model("元の重みは固定します（第2回・PDF p.52）"))
     assert r["passed"]
     assert r["searches"] == 1 and r["requests"] == 2
+    assert r["retrieved"] == [(2, 52)]
 
 
 def test_case_result_can_be_saved_as_json(monkeypatch):
