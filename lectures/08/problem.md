@@ -112,6 +112,7 @@ uv run --with mlflow==3.18.0 python -m app.gate
   出典付与率: 1.00（ベースライン 1.00 ± 0.00）
   検索エラーの割合: 0.00（ベースライン 0.00）
   1回の質問のモデル応答: 2.33（ベースライン 2.33）
+  1回の質問の時間: 平均 2.8 秒・中央値 2.6 秒・最大 3.6 秒（ベースライン 平均 2.6 秒）
 [判定] 合格：退行ケースはすべて合格しました
 [run] MLflow に記録しました（experiment: lec08-gate ／ run: 1a2b3c4）
 ```
@@ -136,7 +137,8 @@ uv run --with mlflow==3.18.0 mlflow server --backend-store-uri sqlite:///.cache/
 | 条件 | `index_sha`、`embedding_model`、`rag_top_k` | 検索に使う索引の指紋と、作ったときの設定 |
 | 条件 | `eval_set`、`eval_set_sha`、`judge` | 評価セットの版と指紋、判定の方法 |
 | 結果 | `pass_rate`、`citation_rate` | 退行ケースの合格率と、出典付与率 |
-| 結果 | `requests_per_question`、`latency_sec`、`input_tokens` | 1 回の質問のモデル応答の回数、平均の時間、トークン数 |
+| 結果 | `requests_per_question`、`input_tokens`、`output_tokens` | 1 回の質問のモデル応答の回数と、トークン数 |
+| 結果 | `latency_sec`、`latency_sec_median`、`latency_sec_max` | 1 回の質問の時間（平均・中央値・最大） |
 
 5. トレースの一覧を開き、どれか 1 件を選びます。1 回の質問が、次の順に記録されていることを確かめます
 
@@ -288,10 +290,11 @@ AIE_MODEL=gemini-3.1-flash-lite uv run --with mlflow==3.18.0 python -m app.gate 
 | 値 | 見るところ |
 |---|---|
 | 品質 | 退行ケースの合格率、出典付与率 |
-| 速さ | `latency_sec`（1 回の質問の平均の時間） |
+| 速さ | `latency_sec`、`latency_sec_median`、`latency_sec_max`（1 回の質問の時間の平均・中央値・最大） |
 | 使う量 | `requests_per_question`、`input_tokens`、`output_tokens` |
 | 版 | `model_version`（API が返した版付きのモデル名） |
 
+- 最初の質問だけ、接続や混雑のために何十秒もかかることがあります。1 件だけ極端に遅いと、平均は大きく引っ張られます。平均だけで判断せず、中央値と最大値も見ます
 - レート制限は、モデルごとに数えられます。予備のモデルに切り替えると、元のモデルの上限とは別に使えます
 - 3 回まわすと、9 回質問します。途中でレート制限に達したときは、ゲートが自動で待ってから続けます
 
@@ -324,7 +327,9 @@ GitHub Actions の設定ファイルを fork に置き、PR を出すと、GitHu
 
 1. **設定ファイルを置く**：GitHub の画面で、自分の fork を開き、ブランチを `lec08` に切り替えます。**Add file → Create new file** を押し、ファイル名に `.github/workflows/gate.yml` と入力します。中身に [lectures/08/gate.yml](gate.yml) の内容をすべて貼り付け、**Commit changes** で `lec08` に commit します
 2. Codespaces で `git pull` を実行し、GitHub の画面で作ったファイルを取り込みます
-3. **Actions を有効にする**：fork の **Actions** タブを開きます。「Workflows aren't being run on this forked repository」と出たら、**I understand my workflows, go ahead and enable them** を押します
+3. **Actions が使えるかを確かめる**：fork の **Actions** タブを開きます。出る画面によって、することが違います
+   - 「Get started with GitHub Actions」と出る場合は、Actions はすでに使えます。押すものはありません（「set up a workflow yourself」も押しません。main に別の設定ファイルができてしまいます）
+   - 「Workflows aren't being run on this forked repository」と出る場合は、**I understand my workflows, go ahead and enable them** を押します
 4. **API キーを登録する**：fork の **Settings → Secrets and variables → Actions → New repository secret** で、名前を `GEMINI_API_KEY`、値を第1回で発行したキーにして登録します。Codespaces の secret とは別に登録が必要です。登録しない場合は、段階0だけが走ります
 5. **落ちる変更の PR を出す**：Codespaces で、`lec08` から新しいブランチを作り、STEP 2 と同じ 1 行を消して push します
 
@@ -337,7 +342,13 @@ git push -u origin lec08-gate-test
 ```
 
 6. GitHub で、`lec08-gate-test` から自分の fork の `lec08` への PR を作ります。PR の画面の下に、品質ゲートの結果が出ます。数分待って、✗ になることを確かめます。**Details** を押すと、段階ごとの表示が見られます。PR は、自分の fork の中のブランチどうしで作ります（ほかの人の fork から出された PR には、secret が渡りません）
-7. 同じブランチで、消した行を元に戻して push し、PR の結果が ✓ に変わることを確かめます
+7. 同じブランチで、消した行を元に戻して push し、PR の結果が ✓ に変わることを確かめます。`git revert` は、直前の commit を打ち消す commit を作るコマンドです
+
+```bash
+git revert --no-edit HEAD
+git push
+```
+
 8. 確かめ終わったら、この PR はマージせずに閉じます
 
 調べて書くことは、次の 3 つです。
@@ -348,6 +359,7 @@ git push -u origin lec08-gate-test
 | 段階0と段階1のそれぞれで、何が表示されたか | 段階0は通り、段階1で出典のルールが落ちた、など |
 | このゲートを、変更する側が書き換えられないようにするには、何が必要か | `.github/workflows/` や `data/eval/` を書き換えた PR を、誰が承認するかを決める方法（GitHub のブランチ保護や CODEOWNERS）を調べる |
 
+- PR を作って 1 分ほど待っても実行が出ないときは、**Settings → Actions → General** の「Actions permissions」で **Allow all actions and reusable workflows** が選ばれているかを確認して保存します。そのあと `git commit --allow-empty -m "Actions の再実行"` と `git push` で、もう一度走らせます
 - Actions の画面の表示は、変わることがあります。見当たらないときは、GitHub の公式ドキュメントで確かめてください
 - API キーは、Actions の実行の記録には `***` と表示され、中身は出ません
 
