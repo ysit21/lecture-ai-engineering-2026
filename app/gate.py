@@ -189,7 +189,8 @@ def run_case(agent, case: dict, model) -> dict:
         "requests": usage.requests,
         "input_tokens": usage.input_tokens,
         "output_tokens": usage.output_tokens,
-        "cost_usd": usage.cost,
+        # 推定コストは Decimal で返るので、JSON や MLflow に渡せる float にしておく
+        "cost_usd": float(usage.cost) if usage.cost is not None else None,
         "latency_sec": round(elapsed, 2),
         "model_version": result.response.model_name,
     }

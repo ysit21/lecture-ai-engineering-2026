@@ -41,6 +41,19 @@ def test_case_passes_with_citation(monkeypatch):
     assert r["searches"] == 1 and r["requests"] == 2
 
 
+def test_case_result_can_be_saved_as_json(monkeypatch):
+    """結果は MLflow とベースラインのファイルに JSON で保存する。保存できない型が混ざらないこと。"""
+    from decimal import Decimal
+
+    from pydantic_ai.usage import RunUsage
+
+    monkeypatch.setattr("app.retrieval.search", lambda *args, **kwargs: [HIT])
+    monkeypatch.setattr(RunUsage, "cost", property(lambda self: Decimal("0.000123")), raising=False)
+    r = gate.run_case(agent_module.agent, CASE, fake_model("元の重みは固定します（第2回・PDF p.52）"))
+    assert r["cost_usd"] == 0.000123
+    json.dumps({"rounds": [[r]], "metrics": gate.summarize([[r], [r]])})
+
+
 def test_case_fails_without_citation(monkeypatch):
     monkeypatch.setattr("app.retrieval.search", lambda *args, **kwargs: [HIT])
     r = gate.run_case(agent_module.agent, CASE, fake_model("元の重みは固定します。"))
