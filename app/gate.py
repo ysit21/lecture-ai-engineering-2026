@@ -251,6 +251,9 @@ def summarize(rounds: list[list[dict]]) -> dict:
         "requests_per_question": per_question("requests"),
         "searches_per_question": per_question("searches"),
         "latency_sec": per_question("latency_sec"),
+        # 1件だけ極端に遅いことがあるので、平均だけでなく中央値と最大値も残す
+        "latency_sec_median": statistics.median(r["latency_sec"] for r in flat),
+        "latency_sec_max": max(r["latency_sec"] for r in flat),
         "input_tokens": sum(r["input_tokens"] for r in flat),
         "output_tokens": sum(r["output_tokens"] for r in flat),
     }
@@ -278,6 +281,9 @@ def print_summary(metrics: dict, baseline: dict | None) -> None:
             text += f"（ベースライン {base:.2f}" + (
                 f" ± {baseline['metrics'][key + '_std']:.2f}" if key + "_std" in baseline["metrics"] else "") + "）"
         print(f"  {label}: {text}")
+    base_latency = (baseline or {}).get("metrics", {}).get("latency_sec")
+    print(f"  1回の質問の時間: 平均 {metrics['latency_sec']:.1f} 秒・中央値 {metrics['latency_sec_median']:.1f} 秒・"
+          f"最大 {metrics['latency_sec_max']:.1f} 秒" + (f"（ベースライン 平均 {base_latency:.1f} 秒）" if base_latency else ""))
 
 
 # ---------------------------------------------------------------- 実行

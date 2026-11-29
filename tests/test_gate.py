@@ -53,7 +53,9 @@ def test_case_result_can_be_saved_as_json(monkeypatch):
     monkeypatch.setattr(RunUsage, "cost", property(lambda self: Decimal("0.000123")), raising=False)
     r = gate.run_case(agent_module.agent, CASE, fake_model("元の重みは固定します（第2回・PDF p.52）"))
     assert r["cost_usd"] == 0.000123
-    json.dumps({"rounds": [[r]], "metrics": gate.summarize([[r], [r]])})
+    metrics = gate.summarize([[r], [r]])
+    assert metrics["latency_sec_median"] <= metrics["latency_sec_max"]
+    json.dumps({"rounds": [[r]], "metrics": metrics})
 
 
 def test_case_fails_without_citation(monkeypatch):
